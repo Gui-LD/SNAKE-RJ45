@@ -1,0 +1,574 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Snake RJ45 — Rack de Servidor</title>
+<meta name="claude:search" content="Jogo da cobrinha (Snake) com tema de rede: a cobra é um cabo RJ45 colorido no padrão T568B, com a ponta crimpada como cabeça, movendo-se dentro de um rack de servidor. O jogador coleta pedaços de cobre, desvia de vírus de computador e pega pedaços de plástico bônus, escolhendo entre o modo Clássico e modos extras: obstáculos, comida bônus temporária, velocidade progressiva e sem paredes, ou combinando tudo. Funciona com teclado, deslizar o dedo ou botões na tela, e guarda o recorde de cada modo.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+/* Plano: fliperama neon escuro — tabuleiro à esquerda, painel de modos à direita; empilha no celular. */
+:root{--bg:#070b18;--panel:#10172e;--panel2:#16203f;--line:#25325a;--text:#e8ecff;--muted:#8c97c2;--green:#39ff88;--red:#ff4d6d;--gold:#ffd23f;--cyan:#3fd0ff;--stone:#7a86a8;--copper:#e07a3a;--plastic:#a8e1ff;--virus:#e0245e;--pixel:'Press Start 2P',monospace}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;background:radial-gradient(1200px 600px at 20% -10%,#14204a 0,transparent 60%),var(--bg);color:var(--text);font:15px/1.5 Inter,system-ui,sans-serif;-webkit-tap-highlight-color:transparent}
+button{font:inherit;color:inherit;cursor:pointer}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{max-width:1100px;margin:0 auto;padding:22px 20px 6px;display:flex;align-items:baseline;gap:14px;flex-wrap:wrap}
+header h1{font-family:var(--pixel);font-size:26px;margin:0;color:var(--green);text-shadow:0 0 12px rgba(57,255,136,.55)}
+header p{margin:0;color:var(--muted)}
+</style>
+<header>
+  <h1>SNAKE<span style="color:var(--copper)">//RJ45</span></h1>
+  <p>Crimpe seu caminho pelo rack: colete cobre, fuja dos vírus.</p>
+</header>
+
+<style>
+main{max-width:1100px;margin:0 auto;padding:12px 20px 30px;display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:20px;align-items:start}
+@media (max-width:860px){main{grid-template-columns:1fr}}
+.board{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:14px;min-width:0}
+.hud{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:12px}
+.stat{background:var(--panel2);border-radius:10px;padding:8px 10px}
+.stat small{display:block;color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.06em}
+.stat b{font-family:var(--pixel);font-size:14px}
+.stage{position:relative;width:100%;max-width:620px;margin:0 auto;aspect-ratio:1}
+canvas{display:block;width:100%;height:100%;border-radius:10px;touch-action:none}
+.overlay{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;text-align:center;background:rgba(5,8,20,.78);border-radius:10px;padding:20px;backdrop-filter:blur(2px)}
+.overlay[hidden]{display:none}
+.overlay h2{font-family:var(--pixel);font-size:20px;margin:0;line-height:1.5}
+.overlay p{margin:0;color:var(--muted);max-width:340px}
+.big{background:var(--green);color:#04210f;border:0;border-radius:12px;padding:14px 26px;font-family:var(--pixel);font-size:13px;box-shadow:0 0 22px rgba(57,255,136,.45)}
+.big:hover{filter:brightness(1.1)}
+.bonusbar{height:6px;border-radius:3px;background:var(--panel2);margin:10px auto 0;max-width:620px;overflow:hidden}
+.bonusbar i{display:block;height:100%;width:0;background:var(--plastic);transition:width .1s linear}
+.pad{display:none;grid-template-columns:repeat(3,64px);grid-template-rows:repeat(2,56px);gap:8px;justify-content:center;margin-top:14px}
+.pad button{background:var(--panel2);border:1px solid var(--line);border-radius:12px;font-size:22px}
+.pad button:active{background:var(--line)}
+.pad .up{grid-column:2}
+.pad .left{grid-column:1;grid-row:2}.pad .down{grid-column:2;grid-row:2}.pad .right{grid-column:3;grid-row:2}
+@media (hover:none),(max-width:600px){.pad{display:grid}}
+</style>
+<main>
+<section class="board">
+  <div class="hud">
+    <div class="stat"><small>Pontos</small><b id="score">0</b></div>
+    <div class="stat"><small>Recorde</small><b id="best">0</b></div>
+    <div class="stat"><small>Tamanho</small><b id="len">3</b></div>
+    <div class="stat"><small>Velocidade</small><b id="lvl">1</b></div>
+  </div>
+  <div class="stage">
+    <canvas id="cv" aria-label="Tabuleiro do jogo Snake"></canvas>
+    <div class="overlay" id="ov">
+      <h2 id="ovTitle">Pronto?</h2>
+      <p id="ovText">Escolha um modo ao lado e colete o máximo de cobre sem se enroscar.</p>
+      <button class="big" id="ovBtn">JOGAR</button>
+      <p style="font-size:13px">Setas / WASD para mover · Espaço para pausar</p>
+    </div>
+  </div>
+  <div class="bonusbar" title="Tempo restante do plástico bônus"><i id="bonusFill"></i></div>
+  <div class="pad" aria-label="Controles na tela">
+    <button class="up" data-d="up" aria-label="Cima">▲</button>
+    <button class="left" data-d="left" aria-label="Esquerda">◀</button>
+    <button class="down" data-d="down" aria-label="Baixo">▼</button>
+    <button class="right" data-d="right" aria-label="Direita">▶</button>
+  </div>
+</section>
+
+<style>
+aside{display:flex;flex-direction:column;gap:16px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:16px}
+.card h3{margin:0 0 12px;font-family:var(--pixel);font-size:11px;color:var(--muted);letter-spacing:.05em}
+.modes{display:grid;gap:8px}
+.mode{display:flex;align-items:center;gap:12px;text-align:left;background:var(--panel2);border:1px solid transparent;border-radius:12px;padding:10px 12px}
+.mode:hover{border-color:var(--line)}
+.mode[aria-pressed=true]{border-color:var(--green);box-shadow:inset 0 0 0 1px var(--green)}
+.mode .ic{font-size:20px;width:28px;text-align:center}
+.mode b{display:block;font-size:14px}
+.mode span{color:var(--muted);font-size:12.5px}
+.toggles{display:grid;gap:6px}
+.tg{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 2px;border-bottom:1px solid var(--line)}
+.tg:last-child{border-bottom:0}
+.tg label{flex:1;cursor:pointer}
+.tg small{display:block;color:var(--muted);font-size:12px}
+.sw{appearance:none;width:42px;height:24px;border-radius:12px;background:var(--line);position:relative;cursor:pointer;flex:none;transition:background .15s}
+.sw::after{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:#fff;transition:left .15s}
+.sw:checked{background:var(--green)}.sw:checked::after{left:21px}
+.sw:disabled{opacity:.4;cursor:not-allowed}
+.legend{display:grid;grid-template-columns:auto 1fr;gap:6px 10px;font-size:13px;color:var(--muted);align-items:center}
+.dot{width:14px;height:14px;border-radius:4px}
+.row{display:flex;gap:8px;margin-top:12px}
+.ghost{flex:1;background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:8px;font-size:13px}
+</style>
+<aside>
+  <div class="card">
+    <h3>MODO DE JOGO</h3>
+    <div class="modes" id="modes"></div>
+  </div>
+  <div class="card">
+    <h3>REGRAS ATIVAS</h3>
+    <div class="toggles">
+      <div class="tg"><label for="t-wrap">🌀 Sem paredes<small>Atravessa a borda e sai do outro lado</small></label><input type="checkbox" class="sw" id="t-wrap"></div>
+      <div class="tg"><label for="t-obst">🦠 Vírus<small>Infectam o rack; surge mais um a cada 4 cobres</small></label><input type="checkbox" class="sw" id="t-obst"></div>
+      <div class="tg"><label for="t-bonus">🧩 Plástico bônus<small>Aparece por poucos segundos; vale mais se for rápido</small></label><input type="checkbox" class="sw" id="t-bonus"></div>
+      <div class="tg"><label for="t-speed">⚡ Velocidade progressiva<small>Fica mais rápido a cada cobre</small></label><input type="checkbox" class="sw" id="t-speed"></div>
+    </div>
+    <div class="row">
+      <button class="ghost" id="soundBtn">🔊 Som: ligado</button>
+      <button class="ghost" id="resetBtn">Zerar recordes</button>
+    </div>
+  </div>
+  <div class="card">
+    <h3>LEGENDA</h3>
+    <div class="legend">
+      <i class="dot" style="background:linear-gradient(90deg,#f2f2f2 0 25%,#ff8a1f 25% 50%,#2ecc40 50% 75%,#2f6bff 75%)"></i><span>Cabo RJ45 · padrão T568B</span>
+      <i class="dot" style="background:var(--copper);border-radius:3px"></i><span>Cobre · +10</span>
+      <i class="dot" style="background:var(--plastic);border-radius:3px;opacity:.8"></i><span>Plástico · +20 a +80, some rápido</span>
+      <i class="dot" style="background:var(--virus);border-radius:50%"></i><span>Vírus · fim de jogo</span>
+      <i class="dot" style="border:2px dashed var(--cyan)"></i><span>Borda tracejada = sem paredes</span>
+    </div>
+  </div>
+</aside>
+</main>
+
+<script>
+(() => {
+const N = 24;
+const MODES = [
+  {id:'classic', ic:'🔌', name:'Clássico', desc:'As laterais do rack encerram a partida.', f:{wrap:false,obst:false,bonus:false,speed:false}},
+  {id:'nowalls', ic:'🌀', name:'Sem Paredes', desc:'Passe o cabo por trás do rack e saia do outro lado.', f:{wrap:true,obst:false,bonus:false,speed:false}},
+  {id:'obst', ic:'🦠', name:'Infecção', desc:'Vírus se espalham pelo rack.', f:{wrap:false,obst:true,bonus:false,speed:false}},
+  {id:'bonus', ic:'🧩', name:'Caça ao Plástico', desc:'Pedaços de plástico por tempo limitado.', f:{wrap:false,obst:false,bonus:true,speed:false}},
+  {id:'turbo', ic:'⚡', name:'Gigabit', desc:'Cada cobre acelera o tráfego.', f:{wrap:false,obst:false,bonus:false,speed:true}},
+  {id:'chaos', ic:'🔥', name:'Desafio Total', desc:'Data center em pânico: tudo junto.', f:{wrap:true,obst:true,bonus:true,speed:true}},
+];
+const KEYS = ['wrap','obst','bonus','speed'];
+const DIRS = {up:{x:0,y:-1},down:{x:0,y:1},left:{x:-1,y:0},right:{x:1,y:0}};
+
+const $ = id => document.getElementById(id);
+const cv = $('cv'), ctx = cv.getContext('2d');
+const ov = $('ov'), ovTitle = $('ovTitle'), ovText = $('ovText'), ovBtn = $('ovBtn');
+const toggles = Object.fromEntries(KEYS.map(k => [k, $('t-'+k)]));
+
+let feats = {...MODES[0].f};
+let modeId = 'classic';
+let sound = true;
+let state = 'idle'; // idle | play | pause | over
+let snake, dir, queue, food, bonus, obst, score, eaten, tickMs, acc, last, nextBonusAt, deathFlash = 0;
+
+// ---------- armazenamento seguro ----------
+function load(k, d){ try{ const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); }catch(e){ return d; } }
+function save(k, v){ try{ localStorage.setItem(k, JSON.stringify(v)); }catch(e){} }
+let bests = load('snake.bests', {});
+sound = load('snake.sound', true);
+
+function modeKey(){ const m = MODES.find(m => KEYS.every(k => m.f[k] === feats[k])); return m ? m.id : 'custom:' + KEYS.map(k => feats[k]?1:0).join(''); }
+
+// ---------- painel de modos ----------
+const modesEl = $('modes');
+MODES.forEach(m => {
+  const b = document.createElement('button');
+  b.className = 'mode'; b.dataset.id = m.id;
+  b.innerHTML = `<span class="ic">${m.ic}</span><span><b>${m.name}</b><span>${m.desc}</span></span>`;
+  b.onclick = () => { if (state === 'play') return; feats = {...m.f}; syncUI(); idleScreen(); };
+  modesEl.appendChild(b);
+});
+KEYS.forEach(k => toggles[k].onchange = () => { feats[k] = toggles[k].checked; syncUI(); idleScreen(); });
+
+function syncUI(){
+  modeId = modeKey();
+  modesEl.querySelectorAll('.mode').forEach(b => b.setAttribute('aria-pressed', b.dataset.id === modeId));
+  KEYS.forEach(k => { toggles[k].checked = feats[k]; toggles[k].disabled = state === 'play' || state === 'pause'; });
+  modesEl.querySelectorAll('.mode').forEach(b => b.disabled = state === 'play' || state === 'pause');
+  $('best').textContent = bests[modeId] || 0;
+  $('soundBtn').textContent = sound ? '🔊 Som: ligado' : '🔇 Som: desligado';
+}
+$('soundBtn').onclick = () => { sound = !sound; save('snake.sound', sound); syncUI(); };
+$('resetBtn').onclick = () => { bests = {}; save('snake.bests', bests); syncUI(); };
+
+// ---------- som ----------
+let ac;
+function beep(f, d = .08, type = 'square', v = .05){
+  if (!sound) return;
+  try{
+    ac = ac || new (window.AudioContext || window.webkitAudioContext)();
+    const o = ac.createOscillator(), g = ac.createGain();
+    o.type = type; o.frequency.value = f; g.gain.value = v;
+    g.gain.exponentialRampToValueAtTime(.0001, ac.currentTime + d);
+    o.connect(g).connect(ac.destination); o.start(); o.stop(ac.currentTime + d);
+  }catch(e){}
+}
+
+// ---------- lógica ----------
+const key = (x,y) => x + ',' + y;
+function occupied(x,y){
+  return snake.some(s => s.x===x && s.y===y) || obst.has(key(x,y)) || (food && food.x===x && food.y===y) || (bonus && bonus.x===x && bonus.y===y);
+}
+function freeCell(minHeadDist = 0){
+  const h = snake[0];
+  for (let i = 0; i < 2000; i++){
+    const x = Math.floor(Math.random()*N), y = Math.floor(Math.random()*N);
+    if (occupied(x,y)) continue;
+    if (minHeadDist && Math.abs(x-h.x) + Math.abs(y-h.y) < minHeadDist) continue;
+    // evita bloco direto na frente da cobra
+    if (minHeadDist && ((dir.x && y===h.y) || (dir.y && x===h.x)) && Math.abs(x-h.x)+Math.abs(y-h.y) < 8) continue;
+    return {x,y};
+  }
+  return null;
+}
+function addObstacles(n){
+  for (let i = 0; i < n; i++){
+    const c = freeCell(5); if (!c) return;
+    obst.add(key(c.x,c.y));
+    // às vezes um bloco duplo
+    if (Math.random() < .5){
+      const nx = c.x + (Math.random()<.5?1:0), ny = c.y + (nx===c.x?1:0);
+      if (nx<N && ny<N && !occupied(nx,ny)) obst.add(key(nx,ny));
+    }
+  }
+}
+function reset(){
+  const m = Math.floor(N/2);
+  snake = [{x:m,y:m},{x:m-1,y:m},{x:m-2,y:m}];
+  dir = DIRS.right; queue = []; obst = new Set(); food = null; bonus = null;
+  score = 0; eaten = 0; tickMs = 135; acc = 0;
+  if (feats.obst) addObstacles(7);
+  food = freeCell();
+  nextBonusAt = 3 + Math.floor(Math.random()*3);
+  hud();
+}
+function hud(){
+  $('score').textContent = score;
+  $('len').textContent = snake.length;
+  $('lvl').textContent = Math.round((135 - tickMs)/6) + 1;
+  const b = bests[modeId] || 0;
+  $('best').textContent = Math.max(b, score);
+}
+function turn(name){
+  if (state === 'idle' || state === 'over'){ start(); }
+  if (state !== 'play') return;
+  const d = DIRS[name];
+  const lastDir = queue.length ? queue[queue.length-1] : dir;
+  if (d === lastDir || (d.x === -lastDir.x && d.y === -lastDir.y)) return;
+  if (queue.length < 3) queue.push(d);
+}
+function step(){
+  if (queue.length) dir = queue.shift();
+  const h = snake[0];
+  let nx = h.x + dir.x, ny = h.y + dir.y;
+  if (feats.wrap){ nx = (nx+N)%N; ny = (ny+N)%N; }
+  else if (nx<0 || ny<0 || nx>=N || ny>=N) return die('O cabo bateu na lateral do rack!');
+  if (obst.has(key(nx,ny))) return die('Conectou num vírus!');
+  const eatsFood = food && nx===food.x && ny===food.y;
+  const body = eatsFood ? snake : snake.slice(0,-1);
+  if (body.some(s => s.x===nx && s.y===ny)) return die('O cabo deu nó em si mesmo!');
+  snake.unshift({x:nx,y:ny});
+
+  if (bonus && nx===bonus.x && ny===bonus.y){
+    const left = Math.max(0, bonus.until - performance.now()) / bonus.dur;
+    const pts = 20 + Math.round(left*60/5)*5;
+    score += pts; floaters.push({x:nx,y:ny,t:0,txt:'+'+pts,c:'#a8e1ff'});
+    snake.push({...snake[snake.length-1]}, {...snake[snake.length-1]}); // cresce 2 extras
+    bonus = null; beep(880,.07,'triangle',.07); setTimeout(()=>beep(1320,.1,'triangle',.07),70);
+  }
+  if (eatsFood){
+    eaten++; score += 10; floaters.push({x:nx,y:ny,t:0,txt:'+10',c:'#e07a3a'});
+    beep(520,.06);
+    if (feats.speed) tickMs = Math.max(55, tickMs - 4);
+    if (feats.obst && eaten % 4 === 0) addObstacles(1);
+    food = freeCell();
+    if (feats.bonus && !bonus && eaten >= nextBonusAt){
+      const c = freeCell();
+      if (c){ const dur = 6000; bonus = {...c, dur, until: performance.now()+dur}; beep(990,.05,'sine',.05); }
+      nextBonusAt = eaten + 3 + Math.floor(Math.random()*4);
+    }
+  } else snake.pop();
+  hud();
+}
+function die(msg){
+  state = 'over'; deathFlash = 1;
+  beep(180,.25,'sawtooth',.06); setTimeout(()=>beep(110,.35,'sawtooth',.06),150);
+  const prev = bests[modeId] || 0, rec = score > prev;
+  if (rec){ bests[modeId] = score; save('snake.bests', bests); }
+  syncUI();
+  setTimeout(() => {
+    ovTitle.textContent = rec && score>0 ? 'NOVO RECORDE!' : 'FIM DE JOGO';
+    ovTitle.style.color = rec && score>0 ? 'var(--gold)' : 'var(--red)';
+    ovText.textContent = `${msg} Você fez ${score} pontos com um cabo de ${snake.length} segmentos.`;
+    ovBtn.textContent = 'JOGAR DE NOVO';
+    ov.hidden = false;
+  }, 450);
+}
+function start(){
+  reset(); state = 'play'; ov.hidden = true; last = performance.now(); syncUI();
+  beep(660,.06);
+}
+function pause(){
+  if (state === 'play'){ state = 'pause'; ovTitle.textContent = 'PAUSADO'; ovTitle.style.color = 'var(--cyan)'; ovText.textContent = 'Manutenção programada. O cabo espera.'; ovBtn.textContent = 'CONTINUAR'; ov.hidden = false; if (bonus) bonus.pausedLeft = bonus.until - performance.now(); }
+  else if (state === 'pause'){ state = 'play'; ov.hidden = true; last = performance.now(); if (bonus) bonus.until = performance.now() + bonus.pausedLeft; }
+}
+function idleScreen(){
+  state = 'idle'; reset(); syncUI();
+  const m = MODES.find(m => m.id === modeId);
+  ovTitle.textContent = m ? m.name.toUpperCase() : 'PERSONALIZADO';
+  ovTitle.style.color = 'var(--green)';
+  const on = KEYS.filter(k => feats[k]).map(k => ({wrap:'sem paredes',obst:'vírus',bonus:'plástico bônus',speed:'velocidade progressiva'})[k]);
+  ovText.textContent = on.length ? 'Ativo: ' + on.join(', ') + '.' : 'Regras originais: não bata nas laterais do rack nem no próprio cabo.';
+  ovBtn.textContent = 'JOGAR';
+  ov.hidden = false;
+}
+ovBtn.onclick = () => state === 'pause' ? pause() : start();
+
+// ---------- controles ----------
+const KM = {ArrowUp:'up',ArrowDown:'down',ArrowLeft:'left',ArrowRight:'right',w:'up',s:'down',a:'left',d:'right',W:'up',S:'down',A:'left',D:'right'};
+addEventListener('keydown', e => {
+  if (KM[e.key]){ e.preventDefault(); if (state !== 'pause') turn(KM[e.key]); }
+  else if (e.key === ' ' || e.key === 'p' || e.key === 'P' || e.key === 'Escape'){ e.preventDefault(); if (state==='play'||state==='pause') pause(); else if (e.key===' ') start(); }
+  else if (e.key === 'Enter' && (state==='idle'||state==='over')) start();
+});
+document.querySelectorAll('.pad button').forEach(b => b.addEventListener('pointerdown', e => { e.preventDefault(); turn(b.dataset.d); }));
+let ts = null;
+cv.addEventListener('touchstart', e => { const t = e.touches[0]; ts = {x:t.clientX,y:t.clientY}; e.preventDefault(); }, {passive:false});
+cv.addEventListener('touchmove', e => {
+  if (!ts) return; e.preventDefault();
+  const t = e.touches[0], dx = t.clientX-ts.x, dy = t.clientY-ts.y;
+  if (Math.max(Math.abs(dx),Math.abs(dy)) < 22) return;
+  turn(Math.abs(dx) > Math.abs(dy) ? (dx>0?'right':'left') : (dy>0?'down':'up'));
+  ts = {x:t.clientX,y:t.clientY};
+}, {passive:false});
+cv.addEventListener('touchend', () => ts = null);
+document.addEventListener('visibilitychange', () => { if (document.hidden && state==='play') pause(); });
+
+// ---------- desenho ----------
+let S = 20, DPR = 1;
+function resize(){
+  const r = cv.getBoundingClientRect();
+  DPR = window.devicePixelRatio || 1;
+  cv.width = Math.round(r.width*DPR); cv.height = Math.round(r.height*DPR);
+  S = cv.width / N;
+}
+new ResizeObserver(resize).observe(cv);
+const floaters = [];
+function rr(x,y,w,h,r){ ctx.beginPath(); ctx.roundRect ? ctx.roundRect(x,y,w,h,r) : ctx.rect(x,y,w,h); }
+
+// Padrão T568B: branco-laranja, laranja, branco-verde, azul, branco-azul, verde, branco-marrom, marrom
+const ORANGE='#ff8a1f', GREEN='#2ecc40', BLUE='#2f6bff', BROWN='#8b5a2b', WHITE='#eef0f2';
+const T568B = [
+  {base:WHITE,stripe:ORANGE},{base:ORANGE},{base:WHITE,stripe:GREEN},{base:BLUE},
+  {base:WHITE,stripe:BLUE},{base:GREEN},{base:WHITE,stripe:BROWN},{base:BROWN},
+];
+const WIRES = [ORANGE,ORANGE,GREEN,BLUE,BLUE,GREEN,BROWN,BROWN];
+const segColor = i => T568B[(i-1) % 8];
+
+// LEDs decorativos do rack (posições fixas)
+const LEDS = Array.from({length:14}, (_,i) => ({x:Math.random()*N, y:(Math.floor(Math.random()*N/2)*2)+.5, c:Math.random()<.7?'#39ff88':'#ffb02e', ph:Math.random()*6, sp:.5+Math.random()*3}));
+
+function drawRack(now){
+  const W = cv.width;
+  ctx.fillStyle = '#12151c'; ctx.fillRect(0,0,W,W);
+  // painéis de 1U (2 linhas cada) com leve gradiente metálico
+  for (let u=0; u<N; u+=2){
+    const g = ctx.createLinearGradient(0,u*S,0,(u+2)*S);
+    g.addColorStop(0,'#1b2029'); g.addColorStop(.5,'#161a22'); g.addColorStop(1,'#111419');
+    ctx.fillStyle = g; ctx.fillRect(0,u*S,W,2*S);
+    ctx.fillStyle = '#0a0c10'; ctx.fillRect(0,(u+2)*S - DPR,W,DPR);
+    // ventilação sutil
+    ctx.fillStyle = 'rgba(255,255,255,.025)';
+    for (let x=1; x<N-1; x+=.5) ctx.fillRect(x*S, u*S+S*.85, S*.18, S*.3);
+  }
+  // furos dos trilhos nas laterais
+  ctx.fillStyle = '#07090c';
+  for (let y=0; y<N; y++){
+    ctx.fillRect(S*.08, (y+.38)*S, S*.18, S*.24);
+    ctx.fillRect(W - S*.26, (y+.38)*S, S*.18, S*.24);
+  }
+  // LEDs piscando
+  LEDS.forEach(l => {
+    const on = Math.sin(now/1000*l.sp*6 + l.ph) > -.2;
+    ctx.fillStyle = on ? l.c : '#2a2f38'; ctx.globalAlpha = on ? .55 : .5;
+    ctx.beginPath(); ctx.arc(l.x*S, l.y*S, S*.07, 0, 7); ctx.fill();
+  });
+  ctx.globalAlpha = 1;
+  // moldura do rack
+  ctx.lineWidth = 4*DPR;
+  if (feats.wrap){ ctx.setLineDash([8*DPR,8*DPR]); ctx.lineDashOffset = -now/40; ctx.strokeStyle = '#3fd0ff'; ctx.shadowColor='#3fd0ff'; ctx.shadowBlur=10*DPR; }
+  else { ctx.setLineDash([]); ctx.strokeStyle = '#3a4252'; }
+  ctx.strokeRect(2*DPR,2*DPR,W-4*DPR,W-4*DPR);
+  ctx.setLineDash([]); ctx.shadowBlur = 0;
+}
+
+function drawVirus(x,y,now){
+  const cx=(x+.5)*S, cy=(y+.5)*S, wob = Math.sin(now/300 + x*3 + y)*.06;
+  ctx.save(); ctx.translate(cx,cy); ctx.rotate(wob*3);
+  ctx.strokeStyle = '#ff5c8a'; ctx.fillStyle = '#ff5c8a'; ctx.lineWidth = Math.max(1, S*.06);
+  for (let i=0;i<8;i++){
+    const a = i*Math.PI/4, r1 = S*.25, r2 = S*(.42+wob);
+    ctx.beginPath(); ctx.moveTo(Math.cos(a)*r1, Math.sin(a)*r1); ctx.lineTo(Math.cos(a)*r2, Math.sin(a)*r2); ctx.stroke();
+    ctx.beginPath(); ctx.arc(Math.cos(a)*r2, Math.sin(a)*r2, S*.055, 0, 7); ctx.fill();
+  }
+  ctx.shadowColor = '#e0245e'; ctx.shadowBlur = 10*DPR;
+  const g = ctx.createRadialGradient(-S*.08,-S*.08,S*.02,0,0,S*.3);
+  g.addColorStop(0,'#ff7aa2'); g.addColorStop(1,'#9c1040');
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0,0,S*.28,0,7); ctx.fill(); ctx.shadowBlur = 0;
+  // olhos malvados
+  ctx.fillStyle = '#1a0008';
+  ctx.beginPath(); ctx.arc(-S*.09,-S*.03,S*.05,0,7); ctx.arc(S*.09,-S*.03,S*.05,0,7); ctx.fill();
+  ctx.strokeStyle = '#1a0008'; ctx.lineWidth = Math.max(1,S*.04);
+  ctx.beginPath(); ctx.moveTo(-S*.15,-S*.13); ctx.lineTo(-S*.04,-S*.08); ctx.moveTo(S*.15,-S*.13); ctx.lineTo(S*.04,-S*.08); ctx.stroke();
+  ctx.beginPath(); ctx.arc(0,S*.13,S*.07,Math.PI*1.15,Math.PI*1.85); ctx.stroke();
+  ctx.restore();
+}
+
+function drawCopper(x,y,now){
+  const cx=(x+.5)*S, cy=(y+.5)*S, b = Math.sin(now/220)*S*.03;
+  ctx.save(); ctx.translate(cx,cy+b); ctx.rotate(-.5);
+  ctx.shadowColor = '#ff9a4d'; ctx.shadowBlur = 12*DPR;
+  // três fios de cobre desencapados, em feixe
+  [-1,0,1].forEach(k => {
+    const g = ctx.createLinearGradient(0,k*S*.14-S*.065,0,k*S*.14+S*.065);
+    g.addColorStop(0,'#ffc28f'); g.addColorStop(.45,'#e07a3a'); g.addColorStop(1,'#8a3f15');
+    ctx.fillStyle = g; rr(-S*.42+Math.abs(k)*S*.05, k*S*.14-S*.065, S*.84-Math.abs(k)*S*.1, S*.13, S*.065); ctx.fill();
+  });
+  ctx.shadowBlur = 0;
+  // brilho
+  const t = (now/700)%2 - .5;
+  ctx.fillStyle = 'rgba(255,240,220,.7)'; ctx.fillRect(t*S*.6, -S*.17, S*.05, S*.34);
+  ctx.restore();
+}
+
+function drawPlastic(x,y,now,f){
+  const cx=(x+.5)*S, cy=(y+.5)*S;
+  ctx.save(); ctx.translate(cx,cy); ctx.rotate(Math.sin(now/400)*.25);
+  ctx.shadowColor = '#a8e1ff'; ctx.shadowBlur = 16*DPR;
+  // fragmento de plástico translúcido, irregular
+  ctx.fillStyle = 'rgba(168,225,255,.55)'; ctx.strokeStyle = 'rgba(230,248,255,.95)'; ctx.lineWidth = Math.max(1,S*.05);
+  const pts = [[-.38,-.18],[-.1,-.4],[.3,-.3],[.4,.05],[.22,.36],[-.15,.33],[-.4,.12]];
+  ctx.beginPath(); pts.forEach(([a,b],i) => i ? ctx.lineTo(a*S,b*S) : ctx.moveTo(a*S,b*S)); ctx.closePath();
+  ctx.fill(); ctx.shadowBlur = 0; ctx.stroke();
+  ctx.fillStyle = 'rgba(255,255,255,.8)';
+  ctx.beginPath(); ctx.moveTo(-S*.22,-S*.16); ctx.lineTo(-S*.04,-S*.3); ctx.lineTo(0,-S*.24); ctx.lineTo(-S*.18,-S*.1); ctx.fill();
+  ctx.restore();
+  // anel de tempo
+  ctx.strokeStyle='rgba(168,225,255,.85)'; ctx.lineWidth=2*DPR;
+  ctx.beginPath(); ctx.arc(cx,cy,S*.62,-Math.PI/2,-Math.PI/2+f*Math.PI*2); ctx.stroke();
+}
+
+function fillSeg(x,y,w,h,col,stripe,horiz){
+  ctx.fillStyle = col; ctx.fillRect(x,y,w,h);
+  if (stripe){
+    ctx.save(); ctx.beginPath(); ctx.rect(x,y,w,h); ctx.clip();
+    ctx.strokeStyle = stripe; ctx.lineWidth = S*.16;
+    const step = S*.42;
+    for (let k=-2; k<4; k++){
+      ctx.beginPath();
+      if (horiz){ ctx.moveTo(x+k*step, y+h+2); ctx.lineTo(x+k*step+h, y-2); }
+      else { ctx.moveTo(x-2, y+k*step); ctx.lineTo(x+w+2, y+k*step+w); }
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+}
+
+function drawCable(now){
+  const n = snake.length, th = S*.56, o = (S-th)/2;
+  const dead = deathFlash>0 && Math.floor(now/90)%2;
+  // sombra do cabo
+  ctx.fillStyle = 'rgba(0,0,0,.35)';
+  snake.forEach(s => ctx.fillRect(s.x*S+o+S*.06, s.y*S+o+S*.08, th, th));
+  for (let i=n-1; i>=1; i--){
+    const s = snake[i], p = snake[i-1], c = segColor(i);
+    const col = dead ? '#ff4d6d' : c.base, st = dead ? null : c.stripe;
+    // ponte até o segmento anterior (se adjacente, sem atravessar a borda)
+    const dx = p.x - s.x, dy = p.y - s.y;
+    if (Math.abs(dx)+Math.abs(dy) === 1){
+      if (dx) fillSeg(Math.min(s.x,p.x)*S+S/2, s.y*S+o, S, th, col, st, true);
+      else fillSeg(s.x*S+o, Math.min(s.y,p.y)*S+S/2, th, S, col, st, false);
+    }
+    const nx = i < n-1 ? snake[i+1] : null;
+    const horiz = dx !== 0 || (nx && nx.y === s.y);
+    fillSeg(s.x*S+o, s.y*S+o, th, th, col, st, horiz);
+  }
+  // capa externa: brilho sutil
+  ctx.fillStyle = 'rgba(255,255,255,.08)';
+  snake.forEach((s,i) => i && ctx.fillRect(s.x*S+o, s.y*S+o, th, th*.25));
+  drawPlug(snake[0], dead);
+}
+
+function drawPlug(h, dead){
+  const ang = dir.x===1 ? 0 : dir.x===-1 ? Math.PI : dir.y===1 ? Math.PI/2 : -Math.PI/2;
+  ctx.save(); ctx.translate((h.x+.5)*S, (h.y+.5)*S); ctx.rotate(ang);
+  const L = S*.5, Wd = S*.4;
+  // capa de borracha (boot) na parte de trás
+  ctx.fillStyle = dead ? '#ff4d6d' : '#5b6575';
+  rr(-L-S*.05, -S*.3, S*.32, S*.6, S*.08); ctx.fill();
+  // corpo de plástico transparente
+  ctx.shadowColor = '#bfe6ff'; ctx.shadowBlur = 10*DPR;
+  ctx.fillStyle = 'rgba(205,232,255,.42)';
+  rr(-L+S*.2, -Wd, S*.78, Wd*2, S*.07); ctx.fill(); ctx.shadowBlur = 0;
+  // os 8 fios dentro do conector, na ordem T568B
+  const span = Wd*1.6, wt = span/8*.7;
+  WIRES.forEach((c,i) => {
+    const y = -span/2 + (i+.5)*span/8;
+    const striped = i % 2 === 0; // pinos 1,3,5,7 são os brancos listrados
+    ctx.fillStyle = striped ? WHITE : c;
+    ctx.fillRect(-L+S*.22, y-wt/2, S*.5, wt);
+    if (striped){ ctx.fillStyle = c; ctx.fillRect(-L+S*.22, y-wt/4, S*.5, wt/2); }
+  });
+  // pinos dourados crimpados na ponta
+  for (let i=0;i<8;i++){
+    const y = -span/2 + (i+.5)*span/8;
+    ctx.fillStyle = '#ffd34d'; ctx.fillRect(L-S*.26, y-wt*.45, S*.2, wt*.9);
+  }
+  // contorno e trava
+  ctx.strokeStyle = 'rgba(235,248,255,.9)'; ctx.lineWidth = Math.max(1,S*.04);
+  rr(-L+S*.2, -Wd, S*.78, Wd*2, S*.07); ctx.stroke();
+  ctx.fillStyle = 'rgba(205,232,255,.6)';
+  ctx.beginPath(); ctx.moveTo(-L+S*.3, -Wd); ctx.lineTo(L-S*.2, -Wd); ctx.lineTo(-L+S*.42, -Wd-S*.1); ctx.closePath(); ctx.fill();
+  ctx.restore();
+}
+
+function draw(now){
+  drawRack(now);
+  obst.forEach(k => { const [x,y] = k.split(',').map(Number); drawVirus(x,y,now); });
+  if (food) drawCopper(food.x, food.y, now);
+  const fill = $('bonusFill');
+  if (bonus){
+    const left = state==='pause' ? bonus.pausedLeft : bonus.until - now;
+    if (left <= 0 && state==='play'){ bonus = null; fill.style.width='0'; beep(300,.08,'sine',.04); }
+    else {
+      const f = Math.max(0,left)/bonus.dur;
+      fill.style.width = (f*100)+'%';
+      if (!(f < .3 && Math.floor(now/120)%2===0)) drawPlastic(bonus.x, bonus.y, now, f);
+    }
+  } else fill.style.width = '0';
+  drawCable(now);
+
+  ctx.font = `${Math.round(S*.5)}px 'Press Start 2P', monospace`; ctx.textAlign='center';
+  for (let i=floaters.length-1;i>=0;i--){
+    const fl = floaters[i]; fl.t += 1/60;
+    if (fl.t > .8){ floaters.splice(i,1); continue; }
+    ctx.globalAlpha = 1 - fl.t/.8; ctx.fillStyle = fl.c;
+    ctx.fillText(fl.txt, (fl.x+.5)*S, (fl.y+.2)*S - fl.t*S*1.6);
+  }
+  ctx.globalAlpha = 1;
+  if (deathFlash>0) deathFlash = Math.max(0, deathFlash - 1/40);
+}
+
+function loop(now){
+  if (state === 'play'){
+    acc += Math.min(250, now - last); last = now;
+    while (acc >= tickMs && state === 'play'){ acc -= tickMs; step(); }
+  }
+  draw(now);
+  requestAnimationFrame(loop);
+}
+
+resize(); idleScreen(); requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
