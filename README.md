@@ -113,15 +113,9 @@ Snake-RJ45/
 └── README.md
 ```
 
-## 🌐 Compatibilidade
+## 📱 Compatibilidade
 
-Desenvolvido para navegadores modernos que oferecem suporte a:
-
-- HTML5 Canvas.
-- JavaScript moderno (ES6+).
-- LocalStorage.
-- Web Audio API.
-- ResizeObserver.
+Pode ser executado em navegadores modernos para computador e dispositivos móveis.
 
 ## 📜 Licença
 
