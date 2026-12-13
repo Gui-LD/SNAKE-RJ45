@@ -118,9 +118,10 @@ aside{display:flex;flex-direction:column;gap:16px}
       <div class="tg"><label for="t-speed">⚡ Velocidade progressiva<small>Fica mais rápido a cada cobre</small></label><input type="checkbox" class="sw" id="t-speed"></div>
     </div>
     <div class="row">
-      <button class="ghost" id="soundBtn">🔊 Som: ligado</button>
-      <button class="ghost" id="resetBtn">Zerar recordes</button>
-    </div>
+      <button class="ghost" id="musicBtn">🎵 Música: ligada</button>
+      <button class="ghost" id="soundBtn">🔊 Efeitos: ligados</button>
+      </div>
+    <div class="row"><button class="ghost" id="resetBtn">Zerar recordes</button></div>
   </div>
   <div class="card">
     <h3>LEGENDA</h3>
@@ -185,22 +186,95 @@ function syncUI(){
   KEYS.forEach(k => { toggles[k].checked = feats[k]; toggles[k].disabled = state === 'play' || state === 'pause'; });
   modesEl.querySelectorAll('.mode').forEach(b => b.disabled = state === 'play' || state === 'pause');
   $('best').textContent = bests[modeId] || 0;
-  $('soundBtn').textContent = sound ? '🔊 Som: ligado' : '🔇 Som: desligado';
+  $('soundBtn').textContent = sound ? '🔊 Efeitos: ligados' : '🔇 Efeitos: desligados';
+  $('musicBtn').textContent = musicOn ? '🎵 Música: ligada' : '🎵 Música: desligada';
 }
 $('soundBtn').onclick = () => { sound = !sound; save('snake.sound', sound); syncUI(); };
+$('musicBtn').onclick = () => { musicOn = !musicOn; save('snake.music', musicOn); syncUI(); if (!musicOn) stopMusic(); else if (state === 'play') startMusic(); };
 $('resetBtn').onclick = () => { bests = {}; save('snake.bests', bests); syncUI(); };
 
-// ---------- som ----------
-let ac;
+// ---------- som e trilha ----------
+let ac, master, musicGain, noiseBuf;
+let musicOn = load('snake.music', true), musicTimer = null, nextT = 0, mStep = 0;
+function getAC(){
+  try{
+    if (!ac){
+      ac = new (window.AudioContext || window.webkitAudioContext)();
+      master = ac.createGain(); master.gain.value = 1; master.connect(ac.destination);
+      musicGain = ac.createGain(); musicGain.gain.value = .5; musicGain.connect(master);
+      noiseBuf = ac.createBuffer(1, ac.sampleRate*.5, ac.sampleRate);
+      const d = noiseBuf.getChannelData(0); for (let i=0;i<d.length;i++) d[i] = Math.random()*2-1;
+    }
+    if (ac.state === 'suspended') ac.resume();
+    return ac;
+  }catch(e){ return null; }
+}
 function beep(f, d = .08, type = 'square', v = .05){
   if (!sound) return;
+  const a = getAC(); if (!a) return;
   try{
-    ac = ac || new (window.AudioContext || window.webkitAudioContext)();
-    const o = ac.createOscillator(), g = ac.createGain();
+    const o = a.createOscillator(), g = a.createGain();
     o.type = type; o.frequency.value = f; g.gain.value = v;
-    g.gain.exponentialRampToValueAtTime(.0001, ac.currentTime + d);
-    o.connect(g).connect(ac.destination); o.start(); o.stop(ac.currentTime + d);
+    g.gain.exponentialRampToValueAtTime(.0001, a.currentTime + d);
+    o.connect(g).connect(master); o.start(); o.stop(a.currentTime + d);
   }catch(e){}
+}
+const mtof = m => 440 * Math.pow(2, (m-69)/12);
+// Lá menor: Am - F - C - G (uma barra de 16 passos cada)
+const CHORDS = [
+  {bass:45, tones:[57,60,64,69]},
+  {bass:41, tones:[53,57,60,65]},
+  {bass:48, tones:[55,60,64,67]},
+  {bass:43, tones:[55,59,62,67]},
+];
+const ARP = [0,1,2,3,2,1,2,3, 0,1,2,3,2,3,1,2];
+function note(t, midi, dur, type, vol, lp){
+  const o = ac.createOscillator(), g = ac.createGain();
+  o.type = type; o.frequency.value = mtof(midi);
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.0001, t+dur);
+  let n = o; if (lp){ const f = ac.createBiquadFilter(); f.type='lowpass'; f.frequency.value = lp; o.connect(f); n = f; }
+  n.connect(g).connect(musicGain); o.start(t); o.stop(t+dur+.02);
+}
+function kick(t){
+  const o = ac.createOscillator(), g = ac.createGain();
+  o.frequency.setValueAtTime(150,t); o.frequency.exponentialRampToValueAtTime(42,t+.12);
+  g.gain.setValueAtTime(.55,t); g.gain.exponentialRampToValueAtTime(.0001,t+.2);
+  o.connect(g).connect(musicGain); o.start(t); o.stop(t+.22);
+}
+function noise(t, dur, vol, hp){
+  const src = ac.createBufferSource(), g = ac.createGain(), f = ac.createBiquadFilter();
+  src.buffer = noiseBuf; f.type = 'highpass'; f.frequency.value = hp;
+  g.gain.setValueAtTime(vol,t); g.gain.exponentialRampToValueAtTime(.0001,t+dur);
+  src.connect(f).connect(g).connect(musicGain); src.start(t); src.stop(t+dur+.02);
+}
+function playStep(t, n){
+  const bar = Math.floor(n/16) % 4, s = n % 16, c = CHORDS[bar];
+  if (s % 4 === 0) kick(t);
+  if (s === 4 || s === 12) noise(t, .14, .22, 1800);
+  if (s % 2 === 1) noise(t, .04, .08, 7000);
+  if (s % 2 === 0) note(t, c.bass + (s % 8 === 6 ? 12 : 0), .2, 'sawtooth', .16, 520);
+  note(t, c.tones[ARP[s]] + 12, .13, 'square', .05, 3200);
+  if (s === 0 && bar % 2 === 0) note(t, c.tones[0], 1.2, 'triangle', .06, 1200);
+}
+function bpmNow(){ return 108 + (feats.speed ? (135 - tickMs) / 80 * 44 : 0); }
+function musicTick(){
+  if (!ac) return;
+  while (nextT < ac.currentTime + .15){
+    playStep(nextT, mStep++);
+    nextT += 60 / bpmNow() / 4;
+  }
+}
+function startMusic(){
+  if (!musicOn || musicTimer) return;
+  const a = getAC(); if (!a) return;
+  musicGain.gain.cancelScheduledValues(a.currentTime);
+  musicGain.gain.setTargetAtTime(.5, a.currentTime, .05);
+  nextT = a.currentTime + .08; mStep = 0;
+  musicTimer = setInterval(musicTick, 25);
+}
+function stopMusic(){
+  if (musicTimer){ clearInterval(musicTimer); musicTimer = null; }
+  if (ac && musicGain){ musicGain.gain.cancelScheduledValues(ac.currentTime); musicGain.gain.setTargetAtTime(0, ac.currentTime, .08); }
 }
 
 // ---------- lógica ----------
@@ -290,7 +364,7 @@ function step(){
   hud();
 }
 function die(msg){
-  state = 'over'; deathFlash = 1;
+  state = 'over'; deathFlash = 1; stopMusic();
   beep(180,.25,'sawtooth',.06); setTimeout(()=>beep(110,.35,'sawtooth',.06),150);
   const prev = bests[modeId] || 0, rec = score > prev;
   if (rec){ bests[modeId] = score; save('snake.bests', bests); }
@@ -305,14 +379,14 @@ function die(msg){
 }
 function start(){
   reset(); state = 'play'; ov.hidden = true; last = performance.now(); syncUI();
-  beep(660,.06);
+  beep(660,.06); startMusic();
 }
 function pause(){
-  if (state === 'play'){ state = 'pause'; ovTitle.textContent = 'PAUSADO'; ovTitle.style.color = 'var(--cyan)'; ovText.textContent = 'Manutenção programada. O cabo espera.'; ovBtn.textContent = 'CONTINUAR'; ov.hidden = false; if (bonus) bonus.pausedLeft = bonus.until - performance.now(); }
-  else if (state === 'pause'){ state = 'play'; ov.hidden = true; last = performance.now(); if (bonus) bonus.until = performance.now() + bonus.pausedLeft; }
+  if (state === 'play'){ state = 'pause'; ovTitle.textContent = 'PAUSADO'; ovTitle.style.color = 'var(--cyan)'; ovText.textContent = 'Manutenção programada. O cabo espera.'; ovBtn.textContent = 'CONTINUAR'; ov.hidden = false; if (bonus) bonus.pausedLeft = bonus.until - performance.now(); stopMusic(); }
+  else if (state === 'pause'){ state = 'play'; ov.hidden = true; last = performance.now(); if (bonus) bonus.until = performance.now() + bonus.pausedLeft; startMusic(); }
 }
 function idleScreen(){
-  state = 'idle'; reset(); syncUI();
+  state = 'idle'; stopMusic(); reset(); syncUI();
   const m = MODES.find(m => m.id === modeId);
   ovTitle.textContent = m ? m.name.toUpperCase() : 'PERSONALIZADO';
   ovTitle.style.color = 'var(--green)';
